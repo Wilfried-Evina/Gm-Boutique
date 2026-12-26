@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeft, Pencil, Phone, Mail, MapPin, CalendarDays, ShieldCheck, Download, Eye, FileText, Printer, CreditCard } from 'lucide-vue-next';
+import { ArrowLeft, Pencil, Phone, Mail, MapPin, CalendarDays, ShieldCheck, Download, Eye, FileText, Printer, CreditCard, Store, Check } from 'lucide-vue-next';
 import type { IClient, IArticle, IRetrocessionSummary, IRetrocessionItem } from '@gm-boutique/shared';
 import {
   getClient,
@@ -29,6 +29,7 @@ import {
   documentTypeLabel,
   sendDocumentEmail,
   sendClientProfileEmail,
+  generateStockList,
   type IClientDocument,
 } from '../../api/documents';
 import type { RetrocessionPayResponse } from '../../api/retrocessions';
@@ -111,6 +112,7 @@ const articleColumns: Column[] = [
   { key: 'description', label: 'Description' },
   { key: 'clientPrice', label: 'Gain (CHF)', align: 'right', sortable: true },
   { key: 'status', label: 'Statut', align: 'center' },
+  { key: 'remboursement', label: 'Remboursement', width: '118px' },
   { key: 'createdAt', label: 'Déposé le', width: '120px', sortable: true },
   { key: 'article_actions', label: '', align: 'right' as const },
 ];
@@ -121,7 +123,7 @@ const retroColumns: Column[] = [
   { key: 'saleDate', label: 'Vendu le', width: '120px', sortable: true },
   { key: 'finalSalePrice', label: 'Prix vente', align: 'right', sortable: true },
   { key: 'finalClientAmount', label: 'Montant cliente', align: 'right', sortable: true },
-  { key: 'retrocessionPaid', label: 'Paiement', align: 'center', width: '150px' },
+  { key: 'retrocessionPaid', label: 'Remboursement', align: 'center', width: '150px' },
   { key: 'actions', label: '', align: 'right', width: '150px' },
 ];
 
@@ -149,6 +151,16 @@ const retroItemsView = computed(() => {
 });
 
 const unpaidRetroItems = computed(() => retroItemsView.value.filter((it) => !it.retrocessionPaid));
+
+// Remboursement de chaque article vendu, pour l'afficher aussi dans l'onglet Articles.
+const retroByArticle = computed(() => new Map((retrocession.value?.items ?? []).map((it) => [it.articleId, it])));
+
+// Tout ce qui reste à rembourser, sans tenir compte du filtre par période (bandeau en haut de page).
+const allUnpaidRetroItems = computed(() =>
+  (retrocession.value?.items ?? [])
+    .filter((it) => !it.retrocessionPaid)
+    .map((it) => ({ ...it, description: articles.value.find((a) => a._id === it.articleId)?.description ?? '' }))
+);
 
 const allUnpaidRetroSelected = computed(() => {
   return (
@@ -192,7 +204,7 @@ function toggleRetroRow(articleId: string) {
 function openRetroPayment(items: Array<IRetrocessionItem & { description?: string }>) {
   const unpaid = items.filter((it) => !it.retrocessionPaid);
   if (unpaid.length === 0) {
-    notify.info('Aucun article en attente de règlement.');
+    notify.info('Aucun article à rembourser.');
     return;
   }
   retroArticlesToPay.value = unpaid;
@@ -225,7 +237,7 @@ async function previewRetroReceipt(documentId: string) {
     if (pdfBlobUrl.value) window.URL.revokeObjectURL(pdfBlobUrl.value);
     pdfBlobUrl.value = window.URL.createObjectURL(blob);
     pdfFileName.value = 'Quittance_Retrocession.pdf';
-    pdfPreviewTitle.value = 'Quittance de règlement de rétrocession';
+    pdfPreviewTitle.value = 'Quittance de remboursement';
     pdfPreviewOpen.value = true;
   } catch {
     notify.error('Erreur lors de l’ouverture de la quittance.');
@@ -241,6 +253,7 @@ function resetRetroFilter() {
 const returnedArticles = computed(() => articles.value.filter((a) => a.status === 'returned'));
 
 // Impression du relevé de rétrocession (document autonome).
+// Ce relevé peut être remis à la déposante : jamais le prix de vente, seulement son gain.
 function printRetroStatement() {
   if (!client.value || !retrocession.value) return;
   const c = client.value;
@@ -250,9 +263,8 @@ function printRetroStatement() {
       (it) => `<tr>
         <td>${it.brand} · ${it.type}${it.description ? ' — ' + it.description : ''}</td>
         <td>${formatDate(it.saleDate)}</td>
-        <td class="r">${formatCHF(it.finalSalePrice)}</td>
         <td class="r">${formatCHF(it.finalClientAmount)}</td>
-        <td>${it.retrocessionPaid ? 'Remboursé' : 'En attente'}</td>
+        <td>${it.retrocessionPaid ? 'Remboursé' : 'À rembourser'}</td>
       </tr>`
     )
     .join('');
@@ -265,7 +277,7 @@ function printRetroStatement() {
       .muted { color: #666; }
       .head { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #111; padding-bottom:12px; margin-bottom:20px; }
       .sum { display:flex; gap:24px; margin: 16px 0 24px; }
-      .sum div { border:1px solid #ddd; border-radius:8px; padding:12px 16px; }
+      .sum > div { border:1px solid #ddd; border-radius:8px; padding:12px 16px; }
       .sum .big { font-size:22px; font-weight:700; }
       table { width:100%; border-collapse:collapse; font-size:13px; }
       th, td { text-align:left; padding:8px 10px; border-bottom:1px solid #eee; }
@@ -278,13 +290,13 @@ function printRetroStatement() {
       <div style="text-align:right"><strong>${c.firstName} ${c.lastName}</strong><br /><span class="muted">${c.referenceNumber}</span></div>
     </div>
     <div class="sum">
-      <div><div class="muted">Total à reverser</div><div class="big">${formatCHF(r.totalRetrocessions)}</div></div>
+      <div><div class="muted">Total des gains</div><div class="big">${formatCHF(r.totalRetrocessions)}</div></div>
       <div><div class="muted">Déjà remboursé</div><div class="big">${formatCHF(r.totalPaid)}</div></div>
-      <div><div class="muted">Restant à rembourser</div><div class="big">${formatCHF(r.remainingToPay)}</div></div>
+      <div><div class="muted">Reste à rembourser</div><div class="big">${formatCHF(r.remainingToPay)}</div></div>
     </div>
     <table>
-      <thead><tr><th>Article</th><th>Date de vente</th><th class="r">Prix vente</th><th class="r">Montant cliente</th><th>Statut</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="5" class="muted">Aucun article vendu.</td></tr>'}</tbody>
+      <thead><tr><th>Article</th><th>Date de vente</th><th class="r">Gain</th><th>Statut</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="4" class="muted">Aucun article vendu.</td></tr>'}</tbody>
     </table>
     </body></html>`;
 
@@ -435,7 +447,41 @@ async function openClientProfilePreview() {
   }
 }
 
+// Fiche « Articles en boutique » : aperçu, impression et envoi par email.
+const isGeneratingStockList = ref(false);
+const previewEmailDoc = ref<IClientDocument | null>(null);
+
+async function openStockList() {
+  if (isGeneratingStockList.value) return;
+  isGeneratingStockList.value = true;
+  try {
+    const doc = await generateStockList(clientId.value);
+    const blob = await fetchDocumentBlob(doc._id);
+    if (pdfBlobUrl.value) window.URL.revokeObjectURL(pdfBlobUrl.value);
+    pdfBlobUrl.value = window.URL.createObjectURL(blob);
+    pdfFileName.value = `Articles_en_boutique_${client.value?.referenceNumber ?? ''}.pdf`;
+    pdfPreviewTitle.value = 'Articles en boutique';
+    previewEmailDoc.value = doc;
+    pdfPreviewOpen.value = true;
+    documents.value = await getClientDocuments(clientId.value)
+      .then((docs) => docs.filter((d) => d.type !== 'client_profile'))
+      .catch(() => documents.value);
+  } catch {
+    notify.error('Erreur lors de la création de la fiche.');
+  } finally {
+    isGeneratingStockList.value = false;
+  }
+}
+
+async function sendPreviewByEmail() {
+  if (!previewEmailDoc.value) return;
+  await handleSendDocumentEmail(previewEmailDoc.value);
+  const sent = documents.value.find((d) => d._id === previewEmailDoc.value?._id);
+  if (sent?.sentByEmail) previewEmailDoc.value = { ...previewEmailDoc.value, sentByEmail: true };
+}
+
 function onPreviewClose() {
+  previewEmailDoc.value = null;
   pdfPreviewOpen.value = false;
   if (pdfBlobUrl.value) {
     window.URL.revokeObjectURL(pdfBlobUrl.value);
@@ -578,7 +624,16 @@ const onArticleEdited = () => {
             </span>
           </div>
         </div>
-        <div class="flex gap-2">
+        <div class="flex gap-2 flex-wrap">
+          <button
+            class="inline-flex items-center gap-2 h-10 px-4 rounded-lg text-[13px] font-medium border border-border bg-card hover:bg-black/[0.03] transition-colors"
+            @click="openStockList"
+            :disabled="isGeneratingStockList"
+          >
+            <Store v-if="!isGeneratingStockList" class="w-4 h-4" :stroke-width="1.75" />
+            <span v-else class="w-4 h-4 border-2 border-foreground/30 border-t-foreground rounded-full animate-spin"></span>
+            {{ isGeneratingStockList ? 'Création…' : 'Articles en boutique' }}
+          </button>
           <button
             class="inline-flex items-center gap-2 h-10 px-4 rounded-lg text-[13px] font-medium border border-border bg-card hover:bg-black/[0.03] transition-colors"
             @click="openClientProfilePreview"
@@ -604,6 +659,24 @@ const onArticleEdited = () => {
             Modifier
           </button>
         </div>
+      </div>
+
+      <!-- Ce qui reste à rembourser : visible quel que soit l'onglet -->
+      <div
+        v-if="retrocession && retrocession.remainingToPay > 0"
+        class="flex items-center justify-between gap-4 flex-wrap rounded-xl border border-amber-300 bg-amber-50 px-5 py-4 mb-6"
+      >
+        <p class="text-[14px] text-amber-900">
+          <span class="font-semibold">{{ allUnpaidRetroItems.length }} article{{ allUnpaidRetroItems.length > 1 ? 's' : '' }} vendu{{ allUnpaidRetroItems.length > 1 ? 's' : '' }} à rembourser</span>
+          : {{ formatCHF(retrocession.remainingToPay) }}
+        </p>
+        <button
+          class="inline-flex items-center gap-1.5 h-9 px-4 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-[13px] font-medium transition-colors shadow-sm"
+          @click="openRetroPayment(allUnpaidRetroItems)"
+        >
+          <CreditCard class="w-4 h-4" />
+          Rembourser
+        </button>
       </div>
 
       <!-- Informations personnelles -->
@@ -651,6 +724,11 @@ const onArticleEdited = () => {
           @click="activeTab = 'retrocessions'"
         >
           Rétrocessions
+          <span
+            v-if="allUnpaidRetroItems.length > 0"
+            class="ml-1 inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold"
+            :title="`${allUnpaidRetroItems.length} à rembourser`"
+          >{{ allUnpaidRetroItems.length }}</span>
         </button>
         <button
           class="px-4 py-2.5 text-[13px] font-medium border-b-2 -mb-px transition-colors"
@@ -705,10 +783,39 @@ const onArticleEdited = () => {
             <span class="font-medium text-foreground">{{ value }}</span>
           </template>
           <template #cell-clientPrice="{ value }">
-            {{ formatCHF(value) }}
+            <span class="whitespace-nowrap">{{ formatCHF(value) }}</span>
           </template>
           <template #cell-status="{ value }">
             <StatusBadge :status="value" />
+          </template>
+          <template #cell-remboursement="{ row: item }">
+            <template v-if="item.status === 'sold'">
+              <span
+                v-if="retroByArticle.get(item._id)?.retrocessionPaid ?? item.retrocessionPaid"
+                class="inline-flex flex-col text-[12px] leading-tight whitespace-nowrap"
+              >
+                <span class="inline-flex items-center gap-1 font-medium text-emerald-700">
+                  <Check class="w-3.5 h-3.5" :stroke-width="2.25" />
+                  Remboursé
+                </span>
+                <span
+                  v-if="retroByArticle.get(item._id)?.retrocessionPaidAt ?? item.retrocessionPaidAt"
+                  class="text-muted-foreground"
+                >
+                  le {{ formatDate((retroByArticle.get(item._id)?.retrocessionPaidAt ?? item.retrocessionPaidAt)!) }}
+                </span>
+              </span>
+              <button
+                v-else-if="retroByArticle.get(item._id)"
+                class="inline-flex items-center h-7 px-2.5 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[12px] font-medium whitespace-nowrap transition-colors"
+                title="Pas encore remboursé"
+                @click="openRetroPayment([{ ...retroByArticle.get(item._id)!, description: item.description ?? '' }])"
+              >
+                Rembourser
+              </button>
+              <span v-else class="text-[12px] font-medium text-amber-700 whitespace-nowrap">À rembourser</span>
+            </template>
+            <span v-else class="text-muted-foreground/50">—</span>
           </template>
           <template #cell-createdAt="{ value }">
             <span class="text-muted-foreground">{{ formatDate(value) }}</span>
@@ -735,11 +842,11 @@ const onArticleEdited = () => {
               <p class="text-xl font-semibold text-foreground mt-1">{{ formatCHF(retrocession.totalRetrocessions) }}</p>
             </div>
             <div class="bg-card rounded-xl border border-border/60 shadow-sm p-4">
-              <p class="text-[12px] text-muted-foreground">Déjà versé</p>
+              <p class="text-[12px] text-muted-foreground">Déjà remboursé</p>
               <p class="text-xl font-semibold text-emerald-700 mt-1">{{ formatCHF(retrocession.totalPaid) }}</p>
             </div>
             <div class="bg-card rounded-xl border border-border/60 shadow-sm p-4">
-              <p class="text-[12px] text-muted-foreground">Reste à verser</p>
+              <p class="text-[12px] text-muted-foreground">Reste à rembourser</p>
               <p class="text-xl font-semibold mt-1" :class="retrocession.remainingToPay > 0 ? 'text-amber-700' : 'text-emerald-700'">
                 {{ formatCHF(retrocession.remainingToPay) }}
               </p>
@@ -781,7 +888,7 @@ const onArticleEdited = () => {
                 @click="openRetroPayment(selectedRetroItems)"
               >
                 <CreditCard class="w-4 h-4" />
-                <span>Régler la sélection ({{ selectedRetroItems.length }}) · {{ formatCHF(selectedRetroTotal) }}</span>
+                <span>Rembourser la sélection ({{ selectedRetroItems.length }}) · {{ formatCHF(selectedRetroTotal) }}</span>
               </button>
 
               <!-- Tout régler (ou ouvrir la modale pour choisir) -->
@@ -796,7 +903,7 @@ const onArticleEdited = () => {
                 @click="openRetroPayment(unpaidRetroItems)"
               >
                 <CreditCard class="w-4 h-4" />
-                <span>Tout régler · {{ formatCHF(retrocession.remainingToPay) }}</span>
+                <span>Tout rembourser · {{ formatCHF(retrocession.remainingToPay) }}</span>
               </button>
             </div>
           </div>
@@ -843,7 +950,7 @@ const onArticleEdited = () => {
                 ✅ Remboursé
               </span>
               <span v-else class="inline-flex items-center gap-1 h-6 px-2.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700">
-                En attente
+                À rembourser
               </span>
             </template>
             <template #cell-actions="{ row }">
@@ -854,12 +961,12 @@ const onArticleEdited = () => {
                   @click="openRetroPayment([row])"
                 >
                   <CreditCard class="w-3.5 h-3.5" />
-                  <span>Régler</span>
+                  <span>Rembourser</span>
                 </button>
                 <button
                   v-else-if="row.retrocessionReceiptId"
                   class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border bg-card hover:bg-black/[0.03] text-xs font-medium text-foreground transition-colors"
-                  title="Voir la quittance de règlement"
+                  title="Voir la quittance de remboursement"
                   @click="previewRetroReceipt(row.retrocessionReceiptId)"
                 >
                   <FileText class="w-3.5 h-3.5 text-muted-foreground" />
@@ -1038,7 +1145,19 @@ const onArticleEdited = () => {
         :file-name="pdfFileName"
         :title="pdfPreviewTitle"
         @update:open="(v: boolean) => { if (!v) onPreviewClose(); }"
-      />
+      >
+        <template v-if="previewEmailDoc" #actions>
+          <button
+            class="inline-flex items-center gap-2 h-9 px-3 rounded-lg text-[13px] font-medium border border-border bg-card hover:bg-black/[0.03] transition-colors disabled:opacity-60"
+            :disabled="sendingEmailDocId === previewEmailDoc._id"
+            @click="sendPreviewByEmail"
+          >
+            <Check v-if="previewEmailDoc.sentByEmail" class="w-4 h-4 text-emerald-700" :stroke-width="2" />
+            <Mail v-else class="w-4 h-4" :stroke-width="1.75" />
+            {{ sendingEmailDocId === previewEmailDoc._id ? 'Envoi…' : previewEmailDoc.sentByEmail ? 'Envoyée par email' : 'Envoyer par email' }}
+          </button>
+        </template>
+      </PdfPreviewModal>
     </template>
 
     <DigitalizationModal

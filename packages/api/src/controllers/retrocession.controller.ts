@@ -5,6 +5,9 @@ import { ArticleStatus } from '@gm-boutique/shared';
 import type { IRetrocessionSummary } from '@gm-boutique/shared';
 import { pdfService } from '../services/pdf.service';
 
+const PARTLY_PAID_MESSAGE =
+  'Une partie de ces articles a déjà été remboursée. Rechargez la page pour voir ce qui reste à rembourser.';
+
 /**
  * Calcule la rétrocession d'une déposante à partir de ses articles vendus.
  * Aucun flux négatif : les montants dus sont toujours ≥ 0 ; les articles
@@ -165,35 +168,78 @@ export const retrocessionController = {
       }
 
       const articlesToPay = await Article.find(query);
+      const requested = Array.isArray(articleIds) && articleIds.length > 0 ? new Set(articleIds.map(String)) : null;
       if (articlesToPay.length === 0) {
-        return res.status(400).json({ message: 'Aucun article en attente de versement trouvé.' });
+        return res.status(400).json({
+          message: requested
+            ? 'Ces articles ont déjà été remboursés. Rechargez la page.'
+            : 'Aucun article à rembourser pour cette déposante.',
+        });
+      }
+      // La fenêtre envoie les articles qu'elle affiche, avec leur total. Si une partie a déjà été
+      // remboursée entre-temps (autre fenêtre, autre écran), on refuse tout : sinon la boutique
+      // donnerait le montant affiché alors qu'une partie est déjà payée.
+      if (requested && articlesToPay.length !== requested.size) {
+        return res.status(409).json({ message: PARTLY_PAID_MESSAGE });
+      }
+
+      // Marquer d'abord chaque article comme remboursé, seulement s'il ne l'est pas déjà : si le même
+      // remboursement part deux fois (deux fenêtres ouvertes), le second ne trouve plus rien à prendre.
+      const paidAt = new Date();
+      const claimedIds: typeof articlesToPay[number]['_id'][] = [];
+      for (const a of articlesToPay) {
+        const claimed = await Article.findOneAndUpdate(
+          { _id: a._id, retrocessionPaid: false },
+          {
+            $set: {
+              retrocessionPaid: true,
+              retrocessionPaidAt: paidAt,
+              retrocessionPaymentMethod: paymentMethod,
+              retrocessionReference: reference || '',
+            },
+          },
+          // Sans toucher à updatedAt : il sert de date de vente (« Vendu le », quittance).
+          { timestamps: false }
+        );
+        if (claimed) claimedIds.push(a._id);
+      }
+      const release = () =>
+        Article.updateMany(
+          { _id: { $in: claimedIds } },
+          {
+            $set: { retrocessionPaid: false },
+            $unset: { retrocessionPaidAt: 1, retrocessionPaymentMethod: 1, retrocessionReference: 1 },
+          },
+          { timestamps: false }
+        );
+      if (claimedIds.length !== articlesToPay.length) {
+        await release();
+        return res.status(409).json({ message: PARTLY_PAID_MESSAGE });
       }
 
       // Calcul montant
       const totalAmount = articlesToPay.reduce((acc, a) => acc + (a.finalClientAmount ?? a.clientPrice ?? 0), 0);
 
-      // Générer le reçu PDF de rétrocession
-      const receiptDoc = await pdfService.generateRetrocessionReceiptPDF(
-        { ...client.toObject(), _id: client._id.toString() } as any,
-        articlesToPay,
-        paymentMethod,
-        reference,
-        totalAmount,
-        signatureBase64
-      );
+      // Générer le reçu PDF de rétrocession (avec les articles lus avant le marquage : dates inchangées)
+      let receiptDoc: { fileUrl: string; documentId: string };
+      try {
+        receiptDoc = await pdfService.generateRetrocessionReceiptPDF(
+          { ...client.toObject(), _id: client._id.toString() } as any,
+          articlesToPay,
+          paymentMethod,
+          reference,
+          totalAmount,
+          signatureBase64
+        );
+      } catch (error) {
+        await release();
+        throw error;
+      }
 
-      // Marquer les articles comme payés avec traçabilité
       await Article.updateMany(
-        { _id: { $in: articlesToPay.map((a) => a._id) } },
-        {
-          $set: {
-            retrocessionPaid: true,
-            retrocessionPaidAt: new Date(),
-            retrocessionPaymentMethod: paymentMethod,
-            retrocessionReference: reference || '',
-            retrocessionReceiptId: receiptDoc.documentId,
-          },
-        }
+        { _id: { $in: claimedIds } },
+        { $set: { retrocessionReceiptId: receiptDoc.documentId } },
+        { timestamps: false }
       );
 
       const summary = await computeRetrocession(clientId);

@@ -8,6 +8,7 @@ const router = Router();
 router.use(authenticate);
 
 router.post('/generate/client-profile/:clientId', documentController.generateClientProfile);
+router.post('/generate/stock-list/:clientId', documentController.generateStockList);
 router.post('/generate/sales-report', documentController.generateSalesReport);
 router.post('/generate/sales-report-csv', documentController.generateSalesReportCSV);
 router.get('/client/:clientId', documentController.listByClient);

@@ -86,6 +86,7 @@ onUnmounted(() => {
         <div class="flex items-center justify-between px-5 py-3 border-b border-border/60 shrink-0 gap-3">
           <h2 class="text-sm font-semibold text-foreground truncate">{{ title || 'Aperçu du document' }}</h2>
           <div class="flex items-center gap-2 shrink-0">
+            <slot name="actions" />
             <button
               class="inline-flex items-center gap-2 h-9 px-3 rounded-lg text-[13px] font-medium border border-border bg-card hover:bg-black/[0.03] transition-colors"
               @click="openInNewTab"

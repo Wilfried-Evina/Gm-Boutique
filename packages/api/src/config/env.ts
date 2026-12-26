@@ -25,6 +25,13 @@ export const env = {
   SMTP_USER: process.env.SMTP_USER || 'gmboutique@gestion-gmboutique.ch',
   SMTP_PASS: process.env.SMTP_PASS || '',
   SMTP_FROM: process.env.SMTP_FROM || 'GMBoutique <gmboutique@gestion-gmboutique.ch>',
+  // Dev uniquement : liste d'adresses (séparées par des virgules) autorisées à recevoir des emails.
+  // Si elle est définie, tout email destiné à une autre adresse est redirigé vers la première
+  // adresse de la liste. Absente en production : comportement inchangé.
+  EMAIL_DEV_ALLOWLIST: (process.env.EMAIL_DEV_ALLOWLIST || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
   FRONTEND_URL: process.env.FRONTEND_URL || (process.env.NODE_ENV === 'production' ? 'https://gestion-gmboutique.ch' : 'http://localhost:5173'),
 };
 

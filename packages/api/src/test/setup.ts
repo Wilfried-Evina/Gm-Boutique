@@ -8,10 +8,10 @@ beforeAll(async () => {
   process.env.NODE_ENV = 'test';
   process.env.JWT_SECRET = 'test_secret';
 
-  // We use the same cluster but a different database (gmboutique_test) to avoid messing up production data
-  const testUri = env.MONGODB_URI.replace('/gmboutique?', '/gmboutique_test?');
-  
-  await mongoose.connect(testUri);
+  // Les tests vident les collections après chaque test : on force toujours la base
+  // gmboutique_test (dbName prime sur le nom de base présent dans l'URI), quelle que
+  // soit l'URI configurée, pour ne jamais effacer la base de prod ni la base de dev.
+  await mongoose.connect(env.MONGODB_URI, { dbName: 'gmboutique_test' });
 });
 
 afterAll(async () => {

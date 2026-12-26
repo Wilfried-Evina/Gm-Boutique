@@ -37,8 +37,8 @@ const columns: Column[] = [
   { key: 'clientName', label: 'Déposante', sortable: true },
   { key: 'totalArticlesSold', label: 'Articles vendus', align: 'center', sortable: true, width: '130px' },
   { key: 'totalRetrocessions', label: 'Total gains déposante', align: 'right', sortable: true },
-  { key: 'totalPaid', label: 'Déjà versé', align: 'right', sortable: true },
-  { key: 'remainingToPay', label: 'Reste à verser', align: 'right', sortable: true },
+  { key: 'totalPaid', label: 'Déjà remboursé', align: 'right', sortable: true },
+  { key: 'remainingToPay', label: 'Reste à rembourser', align: 'right', sortable: true },
   { key: 'status', label: 'Statut', align: 'center', width: '130px' },
   { key: 'actions', label: '', align: 'right', width: '180px' },
 ];
@@ -66,7 +66,7 @@ async function openPaymentModal(row: RetrocessionRow) {
     const unpaidItems = summary.items.filter((it) => !it.retrocessionPaid);
 
     if (unpaidItems.length === 0) {
-      notify.info('Aucun montant restant à régler pour cette déposante.');
+      notify.info('Plus rien à rembourser pour cette déposante.');
       return;
     }
 
@@ -80,7 +80,7 @@ async function openPaymentModal(row: RetrocessionRow) {
     articlesToPay.value = unpaidItems;
     paymentModalOpen.value = true;
   } catch (error) {
-    notify.error('Erreur lors du chargement des articles à régler.');
+    notify.error('Erreur lors du chargement des articles à rembourser.');
   }
 }
 
@@ -114,7 +114,7 @@ onMounted(load);
   <div class="w-full">
     <div class="mb-6 text-center">
       <h1 class="text-2xl font-semibold tracking-tight text-foreground">Rétrocessions</h1>
-      <p class="text-sm text-muted-foreground mt-1">Suivi et règlement des gains dus aux déposantes.</p>
+      <p class="text-sm text-muted-foreground mt-1">Suivi des remboursements dus aux déposantes.</p>
     </div>
 
     <!-- 4 Indicateurs globaux clairs -->
@@ -129,7 +129,7 @@ onMounted(load);
 
       <!-- 2. Déjà versé -->
       <div class="bg-card rounded-xl border border-border/60 shadow-sm p-5 flex flex-col items-center text-center justify-center">
-        <p class="text-[13px] text-muted-foreground">Déjà versé aux déposantes</p>
+        <p class="text-[13px] text-muted-foreground">Déjà remboursé aux déposantes</p>
         <p class="text-2xl font-semibold text-emerald-700 mt-1">
           {{ formatCHF(stats?.totalGlobalPaid ?? 0) }}
         </p>
@@ -137,7 +137,7 @@ onMounted(load);
 
       <!-- 3. Reste à verser -->
       <div class="bg-card rounded-xl border border-border/60 shadow-sm p-5 flex flex-col items-center text-center justify-center">
-        <p class="text-[13px] text-muted-foreground">Reste à verser (en attente)</p>
+        <p class="text-[13px] text-muted-foreground">Reste à rembourser</p>
         <p class="text-2xl font-semibold mt-1" :class="(stats?.totalGlobalRemaining ?? 0) > 0 ? 'text-amber-700' : 'text-emerald-700'">
           {{ formatCHF(stats?.totalGlobalRemaining ?? 0) }}
         </p>
@@ -145,7 +145,7 @@ onMounted(load);
 
       <!-- 4. Déposantes à régler -->
       <div class="bg-card rounded-xl border border-border/60 shadow-sm p-5 flex flex-col items-center text-center justify-center">
-        <p class="text-[13px] text-muted-foreground">Déposantes à régler</p>
+        <p class="text-[13px] text-muted-foreground">Déposantes à rembourser</p>
         <p class="text-2xl font-semibold text-foreground mt-1">
           {{ stats?.clientsWithPendingCount ?? 0 }}
         </p>
@@ -182,7 +182,7 @@ onMounted(load);
           class="inline-flex items-center h-6 px-2.5 rounded-full text-[11px] font-medium"
           :class="row.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'"
         >
-          {{ row.status === 'paid' ? 'Soldé' : row.totalPaid > 0 ? 'Partiel' : 'En attente' }}
+          {{ row.status === 'paid' ? 'Remboursée' : row.totalPaid > 0 ? 'En partie' : 'À rembourser' }}
         </span>
       </template>
 
@@ -194,7 +194,7 @@ onMounted(load);
             @click="openPaymentModal(row)"
           >
             <CreditCard class="w-3.5 h-3.5" />
-            <span>Régler</span>
+            <span>Rembourser</span>
           </button>
 
           <button
@@ -221,7 +221,7 @@ onMounted(load);
       :open="pdfModalOpen"
       :blob-url="pdfBlobUrl"
       file-name="Quittance_Retrocession.pdf"
-      title="Quittance de règlement de rétrocession"
+      title="Quittance de remboursement"
       @update:open="onPdfClose"
     />
   </div>

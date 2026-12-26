@@ -21,6 +21,27 @@ class MailService {
   }
 
   /**
+   * En dev (EMAIL_DEV_ALLOWLIST définie), aucun email ne part vers une adresse hors liste :
+   * il est redirigé vers la première adresse autorisée, avec le vrai destinataire dans le sujet.
+   */
+  private applyDevAllowlist(to: string, subject: string): { to: string; subject: string } {
+    const allowlist = env.EMAIL_DEV_ALLOWLIST;
+    if (allowlist.length === 0) return { to, subject };
+
+    const recipients = to.split(',').map((e) => e.trim()).filter(Boolean);
+    const blocked = recipients.filter((e) => !allowlist.includes(e.toLowerCase()));
+    if (blocked.length === 0) return { to, subject };
+
+    const allowed = recipients.filter((e) => allowlist.includes(e.toLowerCase()));
+    const redirected = allowed.length > 0 ? allowed : [allowlist[0]];
+    logger.warn(`[DEV] Email pour ${blocked.join(', ')} redirigé vers ${redirected.join(', ')}`);
+    return {
+      to: redirected.join(', '),
+      subject: `[TEST - destinataire réel : ${blocked.join(', ')}] ${subject}`,
+    };
+  }
+
+  /**
    * Envoie un email avec ou sans pièce jointe.
    */
   async sendEmail(options: {
@@ -42,18 +63,20 @@ class MailService {
         throw new Error('Identifiants SMTP non configurés.');
       }
 
+      const { to, subject } = this.applyDevAllowlist(options.to, options.subject);
+
       const transporter = this.getTransporter();
 
       const info = await transporter.sendMail({
         from: env.SMTP_FROM,
-        to: options.to,
-        subject: options.subject,
+        to,
+        subject,
         text: options.text,
         html: options.html,
         attachments: options.attachments,
       });
 
-      logger.info(`Email envoyé avec succès à ${options.to} (MessageId: ${info.messageId})`);
+      logger.info(`Email envoyé avec succès à ${to} (MessageId: ${info.messageId})`);
       return true;
     } catch (error) {
       logger.error('Erreur lors de l’envoi de l’email:', error);

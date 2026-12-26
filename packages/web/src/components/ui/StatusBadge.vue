@@ -18,7 +18,7 @@ const badge = computed(
 
 <template>
   <span
-    class="inline-flex items-center h-6 px-2.5 rounded-full text-[11px] font-medium"
+    class="inline-flex items-center h-6 px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap"
     :class="badge.classes"
   >
     {{ badge.label }}

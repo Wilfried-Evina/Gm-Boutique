@@ -5,11 +5,40 @@ import crypto from 'crypto';
 import { DocumentModel } from '../models/Document';
 import { Client } from '../models/Client';
 import { pdfService } from '../services/pdf.service';
+import { findArticlesInShop, generateStockListPDFBuffer } from '../services/stockListPdf';
 import { logger } from '../utils/logger';
 
 const UPLOADS_DIR = path.join(__dirname, '../../uploads/documents');
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/** Email qui accompagne la fiche « Articles en boutique ». */
+function stockListEmail(to: string, clientName: string, createdAt: Date, filePath: string) {
+  const day = new Intl.DateTimeFormat('fr-CH').format(createdAt);
+  const name = escapeHtml(clientName);
+  return {
+    to,
+    subject: 'GM Boutique - Vos articles en boutique',
+    text: `Bonjour ${clientName},\n\nVous trouverez en pièce jointe la liste de vos articles encore en boutique au ${day}.\n\nÀ bientôt,\nGM Boutique`,
+    html: `
+      <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #333; max-width: 600px; margin: auto; padding: 30px; border: 1px solid #eaeaea; border-radius: 10px; background-color: #ffffff;">
+        <div style="text-align: center; margin-bottom: 30px;">
+          <img src="cid:gmboutiquelogo" alt="GM Boutique" style="width: 80px; height: 80px; border-radius: 50%; display: block; margin: auto; object-fit: cover;" />
+        </div>
+        <p style="font-size: 16px;">Bonjour <strong>${name}</strong>,</p>
+        <p style="font-size: 16px; line-height: 1.5;">Vous trouverez en pièce jointe la liste de vos articles encore en boutique au ${day}.</p>
+        <p style="font-size: 16px; margin-top: 20px;">À bientôt,<br /><strong>GM Boutique</strong></p>
+      </div>
+    `,
+    attachments: [
+      { filename: 'logo.png', path: path.join(__dirname, '../../assets/logo.png'), cid: 'gmboutiquelogo' },
+      { filename: `Articles_en_boutique_${day.replace(/\./g, '-')}.pdf`, path: filePath },
+    ],
+  };
 }
 
 export const documentController = {
@@ -43,6 +72,45 @@ export const documentController = {
       res.status(500).json({ message: "Erreur lors de la génération du PDF." });
     }
   },
+  /** Fiche « Articles en boutique » : seulement les articles qui restent en boutique. */
+  async generateStockList(req: Request, res: Response) {
+    try {
+      const { clientId } = req.params;
+      const client = await Client.findById(clientId);
+      if (!client) {
+        return res.status(404).json({ message: "Cliente introuvable." });
+      }
+
+      const articles = await findArticlesInShop(clientId);
+      const pdfBuffer = await generateStockListPDFBuffer(client, articles);
+
+      // Nom impossible à deviner : le dossier uploads est servi tel quel par le serveur.
+      const fileName = `stock_list_${crypto.randomBytes(16).toString('hex')}.pdf`;
+      fs.writeFileSync(path.join(UPLOADS_DIR, fileName), pdfBuffer);
+
+      // On ne garde que la dernière fiche non envoyée de la cliente (les fiches envoyées restent).
+      const stale = await DocumentModel.find({ clientId, type: 'stock_list', sentByEmail: { $ne: true } });
+      for (const old of stale) {
+        const oldPath = path.join(UPLOADS_DIR, path.basename(old.fileUrl));
+        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      }
+      await DocumentModel.deleteMany({ _id: { $in: stale.map((d) => d._id) } });
+
+      const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+      const doc = await DocumentModel.create({
+        clientId,
+        type: 'stock_list',
+        fileUrl: `/uploads/documents/${fileName}`,
+        referenceNumber: client.referenceNumber ? `AB-${client.referenceNumber}-${suffix}` : `AB-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+      });
+
+      res.status(201).json(doc);
+    } catch (error) {
+      logger.error('Error generating stock list PDF:', error);
+      res.status(500).json({ message: "Erreur lors de la génération de la fiche." });
+    }
+  },
+
   async generateSalesReport(req: Request, res: Response) {
     try {
       const { startDate, endDate } = req.body;
@@ -189,6 +257,14 @@ export const documentController = {
 
       const { mailService } = await import('../services/mail.service');
       const filename = `GM_Boutique_${doc.type}_${doc.referenceNumber}.pdf`;
+
+      if (doc.type === 'stock_list') {
+        await mailService.sendEmail(stockListEmail(recipientEmail, clientName, doc.createdAt, filePath));
+        doc.sentByEmail = true;
+        doc.sentAt = new Date();
+        await doc.save();
+        return res.json({ message: "Email envoyé avec succès.", doc });
+      }
 
       await mailService.sendEmail({
         to: recipientEmail,

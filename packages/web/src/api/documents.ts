@@ -3,7 +3,7 @@ import { apiClient } from './client';
 export interface IClientDocument {
   _id: string;
   clientId?: string;
-  type: 'deposit' | 'retrocession' | 'client_profile' | 'sales_report' | 'other';
+  type: 'deposit' | 'retrocession' | 'client_profile' | 'sales_report' | 'stock_list' | 'other';
   fileUrl: string;
   referenceNumber: string;
   sentByEmail: boolean;
@@ -39,9 +39,17 @@ export function documentTypeLabel(type: IClientDocument['type']): string {
       return 'Fiche cliente';
     case 'sales_report':
       return 'Rapport de ventes';
+    case 'stock_list':
+      return 'Articles en boutique';
     default:
       return 'Document';
   }
+}
+
+/** Crée la fiche « Articles en boutique » d'une cliente (rangée dans ses documents). */
+export async function generateStockList(clientId: string): Promise<IClientDocument> {
+  const { data } = await apiClient.post(`/documents/generate/stock-list/${clientId}`, {});
+  return data;
 }
 
 /** Envoie un document par email */

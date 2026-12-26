@@ -106,7 +106,7 @@ const totalAmount = computed(() => {
 function handleMainAction() {
   if (!props.client) return;
   if (selectedArticles.value.length === 0) {
-    notify.error('Veuillez sélectionner au moins un article à régler.');
+    notify.error('Veuillez sélectionner au moins un article à rembourser.');
     return;
   }
   if (!paymentMethod.value) {
@@ -139,7 +139,7 @@ async function executePayment(sigBase64?: string) {
     .filter((id): id is string => Boolean(id));
 
   if (articleIds.length === 0) {
-    notify.error('Veuillez sélectionner au moins un article à régler.');
+    notify.error('Veuillez sélectionner au moins un article à rembourser.');
     return;
   }
 
@@ -152,12 +152,12 @@ async function executePayment(sigBase64?: string) {
       signatureBase64: sigBase64,
     });
 
-    notify.success(`Règlement de ${formatCHF(totalAmount.value)} enregistré pour ${props.client.firstName} ${props.client.lastName}.`);
+    notify.success(`Remboursement de ${formatCHF(totalAmount.value)} enregistré pour ${props.client.firstName} ${props.client.lastName}.`);
     emit('update:open', false);
     emit('success', res);
   } catch (err: any) {
     console.error('Erreur règlement rétrocession:', err);
-    notify.error(err.response?.data?.message || 'Erreur lors de l’enregistrement du règlement.');
+    notify.error(err.response?.data?.message || 'Erreur lors de l’enregistrement du remboursement.');
   } finally {
     loading.value = false;
   }
@@ -165,7 +165,7 @@ async function executePayment(sigBase64?: string) {
 </script>
 
 <template>
-  <Modal :open="open" title="Règlement de rétrocession sécurisé" @update:open="emit('update:open', $event)">
+  <Modal :open="open" title="Rembourser la déposante" @update:open="emit('update:open', $event)">
     <div class="space-y-5">
       <!-- Récapitulatif Déposante -->
       <div v-if="client" class="bg-card border border-border/60 rounded-xl p-4 flex items-center justify-between">
@@ -175,7 +175,7 @@ async function executePayment(sigBase64?: string) {
           <p class="text-xs text-muted-foreground font-mono mt-0.5">Réf : {{ client.referenceNumber || 'N/A' }} · Tél : {{ client.phone || 'Non renseigné' }}</p>
         </div>
         <div class="text-right">
-          <p class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Total à verser</p>
+          <p class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Total à rembourser</p>
           <p class="text-2xl font-bold text-emerald-700 mt-0.5">{{ formatCHF(totalAmount) }}</p>
         </div>
       </div>
@@ -183,7 +183,7 @@ async function executePayment(sigBase64?: string) {
       <!-- Sélection du mode de paiement (Obligatoire) -->
       <div>
         <label class="block text-xs font-semibold text-foreground uppercase tracking-wider mb-2">
-          Mode de versement
+          Mode de remboursement
         </label>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <!-- Virement bancaire -->
@@ -252,7 +252,7 @@ async function executePayment(sigBase64?: string) {
         <div class="flex items-center justify-between mb-1.5">
           <div class="flex items-center gap-2">
             <p class="text-xs font-semibold text-foreground uppercase tracking-wider">
-              Articles à régler ({{ selectedArticles.length }} / {{ articles.length }})
+              Articles à rembourser ({{ selectedArticles.length }} / {{ articles.length }})
             </p>
             <button
               v-if="articles.length > 1"
@@ -320,7 +320,7 @@ async function executePayment(sigBase64?: string) {
       <div class="flex items-start gap-2.5 p-3 rounded-xl bg-black/[0.02] border border-border/50 text-[12px] text-muted-foreground">
         <ShieldCheck class="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
         <p>
-          Cette action enregistre définitivement le versement pour {{ selectedArticles.length > 1 ? `les ${selectedArticles.length} articles sélectionnés` : 'l’article sélectionné' }} et génère une <strong>quittance officielle de rétrocession (PDF)</strong> archivée dans les documents de la déposante.
+          Cette action enregistre définitivement le remboursement pour {{ selectedArticles.length > 1 ? `les ${selectedArticles.length} articles sélectionnés` : 'l’article sélectionné' }} et génère une <strong>quittance de remboursement (PDF)</strong> archivée dans les documents de la déposante.
         </p>
       </div>
     </div>
@@ -344,7 +344,7 @@ async function executePayment(sigBase64?: string) {
           @click="handleMainAction"
         >
           <CheckCircle2 class="w-4 h-4" />
-          <span>{{ loading ? 'Enregistrement…' : `Régler (${selectedArticles.length}) · ${formatCHF(totalAmount)}` }}</span>
+          <span>{{ loading ? 'Enregistrement…' : `Rembourser (${selectedArticles.length}) · ${formatCHF(totalAmount)}` }}</span>
         </button>
       </div>
     </template>

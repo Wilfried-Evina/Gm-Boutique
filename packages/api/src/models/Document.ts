@@ -2,7 +2,7 @@ import mongoose, { Document as MongooseDocument, Schema } from 'mongoose';
 
 export interface IDocument extends MongooseDocument {
   clientId?: mongoose.Types.ObjectId;
-  type: 'deposit' | 'retrocession' | 'client_profile' | 'sales_report' | 'other';
+  type: 'deposit' | 'retrocession' | 'client_profile' | 'sales_report' | 'stock_list' | 'other';
   fileUrl: string;
   referenceNumber: string;
   sentByEmail: boolean;
@@ -20,7 +20,7 @@ const DocumentSchema = new Schema(
     },
     type: {
       type: String,
-      enum: ['deposit', 'retrocession', 'client_profile', 'sales_report', 'other'],
+      enum: ['deposit', 'retrocession', 'client_profile', 'sales_report', 'stock_list', 'other'],
       required: true,
     },
     fileUrl: {
